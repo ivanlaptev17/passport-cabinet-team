@@ -45,6 +45,8 @@ MAX_VACATIONS = 50
 class VacationIn(BaseModel):
     starts_on: date
     ends_on: date
+    deputy: Optional[str] = None
+    order_number: Optional[str] = None
 
 
 class RepresentativeIn(BaseModel):
@@ -116,6 +118,9 @@ def _validate(payload: RepresentativeIn) -> dict:
     for v in payload.vacations:
         if v.ends_on < v.starts_on:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Отпуск заканчивается раньше, чем начинается")
+        for value in (v.deputy, v.order_number):
+            if value is not None and len(value.strip()) > MAX_SHORT:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Поле длиннее {MAX_SHORT} символов")
     return {
         "position_code": payload.position_code,
         "full_name": full_name,
@@ -138,8 +143,15 @@ async def _save_vacations(conn, representative_id: int, vacations: List[Vacation
     await conn.execute("DELETE FROM omsu_vacations WHERE representative_id = $1", representative_id)
     if vacations:
         await conn.executemany(
-            "INSERT INTO omsu_vacations (representative_id, starts_on, ends_on) VALUES ($1, $2, $3)",
-            [(representative_id, v.starts_on, v.ends_on) for v in sorted(vacations, key=lambda v: v.starts_on)],
+            """
+            INSERT INTO omsu_vacations (representative_id, starts_on, ends_on, deputy, order_number)
+            VALUES ($1, $2, $3, $4, $5)
+            """,
+            [
+                (representative_id, v.starts_on, v.ends_on, _clean(v.deputy, MAX_SHORT),
+                 _clean(v.order_number, MAX_SHORT))
+                for v in sorted(vacations, key=lambda v: v.starts_on)
+            ],
         )
 
 
@@ -157,7 +169,7 @@ async def _representatives(conn, municipality_ids: list[int]) -> dict[int, list[
     )
     vacations = await conn.fetch(
         """
-        SELECT v.id, v.representative_id, v.starts_on, v.ends_on
+        SELECT v.id, v.representative_id, v.starts_on, v.ends_on, v.deputy, v.order_number
         FROM omsu_vacations v
         JOIN omsu_representatives r ON r.id = v.representative_id
         WHERE r.municipality_id = ANY($1::bigint[])
@@ -168,7 +180,13 @@ async def _representatives(conn, municipality_ids: list[int]) -> dict[int, list[
     by_rep: dict[int, list[dict]] = {}
     for v in vacations:
         by_rep.setdefault(v["representative_id"], []).append(
-            {"id": v["id"], "starts_on": v["starts_on"], "ends_on": v["ends_on"]}
+            {
+                "id": v["id"],
+                "starts_on": v["starts_on"],
+                "ends_on": v["ends_on"],
+                "deputy": v["deputy"],
+                "order_number": v["order_number"],
+            }
         )
 
     result: dict[int, list[dict]] = {}
@@ -235,12 +253,12 @@ async def list_municipalities(
             ),
             "on_vacation": [
                 {"full_name": r["full_name"], "position_code": r["position_code"],
-                 "ends_on": r["on_vacation"]["ends_on"], "deputy": r["deputy"]}
+                 **r["on_vacation"]}
                 for r in reps if r["on_vacation"]
             ],
             "upcoming_vacations": [
                 {"full_name": r["full_name"], "position_code": r["position_code"],
-                 "starts_on": r["upcoming_vacation"]["starts_on"], "ends_on": r["upcoming_vacation"]["ends_on"]}
+                 **r["upcoming_vacation"]}
                 for r in reps if r["upcoming_vacation"]
             ],
         })

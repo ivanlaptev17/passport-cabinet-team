@@ -410,6 +410,8 @@ export type Document = {
   id: number;
   organization_id: number;
   organization: string;
+  building_id: number | null;
+  building_name: string | null;
   name: string;
   description: string | null;
   original_filename: string;
@@ -437,7 +439,7 @@ export const uploadDocument = (formData: FormData) => {
   });
 };
 
-export const updateDocument = (id: number, body: { name?: string; description?: string }) =>
+export const updateDocument = (id: number, body: { name?: string; description?: string; building_id?: number | null }) =>
   apiFetch<Document>(`/data/documents/${id}`, { method: "PUT", body: JSON.stringify(body) });
 
 export const deleteDocument = (id: number) =>

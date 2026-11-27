@@ -36,11 +36,14 @@ MAX_TEXT = 2000
 
 
 class StaffCalendarUpdate(BaseModel):
-    vacations: Optional[str] = None
-    deputies: Optional[str] = None
     birth_date: Optional[date] = None
-    # birth_date = null — «не менять», поэтому стирание даты отдельным флагом
     clear_birth_date: bool = False
+
+
+class EmployeeVacationInput(BaseModel):
+    starts_on: date
+    ends_on: date
+    deputy_fio: str
 
 
 def _birthdays_key(organization_id: int, month: int) -> str:
@@ -73,8 +76,8 @@ _SELECT = """
         p.name AS position,
         c.code AS category_code,
         e.contacts,
-        e.vacations,
-        e.deputies,
+        e.vacations AS legacy_vacations,
+        e.deputies AS legacy_deputies,
         e.birth_date
     FROM employees e
     JOIN organizations o ON o.id = e.organization_id
@@ -104,10 +107,56 @@ async def list_staff_calendar(
         """,
         org_ids,
     )
+    employee_ids = [row["id"] for row in rows]
+    vacations: dict[int, list[dict]] = {}
+    if employee_ids:
+        vacation_rows = await conn.fetch(
+            """
+            SELECT id, employee_id, starts_on, ends_on, deputy_fio
+            FROM employee_vacations
+            WHERE employee_id = ANY($1::bigint[])
+            ORDER BY starts_on, id
+            """,
+            employee_ids,
+        )
+        for vacation in vacation_rows:
+            vacations.setdefault(vacation["employee_id"], []).append(dict(vacation))
     return {
         "can_edit": not has_global_readonly_access(current_user),
-        "employees": [dict(r) for r in rows],
+        "employees": [
+            {**dict(row), "vacations": vacations.get(row["id"], [])}
+            for row in rows
+        ],
     }
+
+
+async def _editable_employee(employee_id: int, current_user: dict, conn):
+    employee = await conn.fetchrow(
+        "SELECT id, organization_id FROM employees WHERE id = $1",
+        employee_id,
+    )
+    if employee is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Сотрудник не найден")
+    if has_global_readonly_access(current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Read-only role")
+    if not has_global_full_access(current_user):
+        if employee["organization_id"] not in await _supervised_org_ids(current_user, conn):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Заполнять раздел может Директор, Ответственный или Администратор ОО",
+            )
+    return employee
+
+
+def _validate_vacation(payload: EmployeeVacationInput) -> str:
+    deputy = payload.deputy_fio.strip()
+    if payload.ends_on < payload.starts_on:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Отпуск заканчивается раньше, чем начинается")
+    if not deputy:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите ФИО замещающего")
+    if len(deputy) > MAX_TEXT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Слишком длинное ФИО замещающего")
+    return deputy
 
 
 @router.put("/staff-calendar/{employee_id}")
@@ -117,29 +166,13 @@ async def update_staff_calendar(
     current_user=Depends(get_current_user),
     conn=Depends(get_connection),
 ):
+    employee = await _editable_employee(employee_id, current_user, conn)
     employee = await conn.fetchrow(
         "SELECT id, organization_id, birth_date FROM employees WHERE id = $1",
         employee_id,
     )
-    if employee is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Сотрудник не найден")
-
-    if has_global_readonly_access(current_user):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Read-only role")
-    if not has_global_full_access(current_user):
-        if employee["organization_id"] not in await _supervised_org_ids(current_user, conn):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Заполнять раздел может Директор, Ответственный или Администратор ОО",
-            )
 
     updates: dict[str, object] = {}
-    for field in ("vacations", "deputies"):
-        value = getattr(payload, field)
-        if value is not None:
-            if len(value) > MAX_TEXT:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Слишком длинный текст")
-            updates[field] = value.strip() or None
     if payload.clear_birth_date:
         updates["birth_date"] = None
     elif payload.birth_date is not None:
@@ -162,8 +195,93 @@ async def update_staff_calendar(
         for month in months:
             await redis_client.cache_drop(_birthdays_key(employee["organization_id"], month))
 
+    return await _staff_calendar_employee(conn, employee_id)
+
+
+async def _staff_calendar_employee(conn, employee_id: int) -> dict:
     row = await conn.fetchrow(f"{_SELECT} WHERE e.id = $1", employee_id)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Сотрудник не найден")
+    vacations = await conn.fetch(
+        """
+        SELECT id, employee_id, starts_on, ends_on, deputy_fio
+        FROM employee_vacations
+        WHERE employee_id = $1
+        ORDER BY starts_on, id
+        """,
+        employee_id,
+    )
+    return {**dict(row), "vacations": [dict(vacation) for vacation in vacations]}
+
+
+@router.post("/staff-calendar/{employee_id}/vacations", status_code=status.HTTP_201_CREATED)
+async def create_employee_vacation(
+    employee_id: int,
+    payload: EmployeeVacationInput,
+    current_user=Depends(get_current_user),
+    conn=Depends(get_connection),
+):
+    await _editable_employee(employee_id, current_user, conn)
+    deputy_fio = _validate_vacation(payload)
+    vacation_id = await conn.fetchval(
+        """
+        INSERT INTO employee_vacations (employee_id, starts_on, ends_on, deputy_fio)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id
+        """,
+        employee_id, payload.starts_on, payload.ends_on, deputy_fio,
+    )
+    return await conn.fetchrow(
+        """
+        SELECT id, employee_id, starts_on, ends_on, deputy_fio
+        FROM employee_vacations WHERE id = $1
+        """,
+        vacation_id,
+    )
+
+
+@router.put("/staff-calendar/vacations/{vacation_id}")
+async def update_employee_vacation(
+    vacation_id: int,
+    payload: EmployeeVacationInput,
+    current_user=Depends(get_current_user),
+    conn=Depends(get_connection),
+):
+    vacation = await conn.fetchrow(
+        "SELECT id, employee_id FROM employee_vacations WHERE id = $1",
+        vacation_id,
+    )
+    if vacation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Отпуск не найден")
+    await _editable_employee(vacation["employee_id"], current_user, conn)
+    deputy_fio = _validate_vacation(payload)
+    row = await conn.fetchrow(
+        """
+        UPDATE employee_vacations
+        SET starts_on = $2, ends_on = $3, deputy_fio = $4
+        WHERE id = $1
+        RETURNING id, employee_id, starts_on, ends_on, deputy_fio
+        """,
+        vacation_id, payload.starts_on, payload.ends_on, deputy_fio,
+    )
     return dict(row)
+
+
+@router.delete("/staff-calendar/vacations/{vacation_id}")
+async def delete_employee_vacation(
+    vacation_id: int,
+    current_user=Depends(get_current_user),
+    conn=Depends(get_connection),
+):
+    vacation = await conn.fetchrow(
+        "SELECT id, employee_id FROM employee_vacations WHERE id = $1",
+        vacation_id,
+    )
+    if vacation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Отпуск не найден")
+    await _editable_employee(vacation["employee_id"], current_user, conn)
+    await conn.execute("DELETE FROM employee_vacations WHERE id = $1", vacation_id)
+    return {"ok": True}
 
 
 @router.get("/birthdays")

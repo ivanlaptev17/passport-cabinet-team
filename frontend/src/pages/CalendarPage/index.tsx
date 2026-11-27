@@ -75,6 +75,7 @@ export default function CalendarPage() {
   const [cur, setCur] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [orgUsers, setOrgUsers] = useState<OrgUser[]>([]);
+  const [participantSearch, setParticipantSearch] = useState("");
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [modal, setModal] = useState<Modal | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm(0));
@@ -247,6 +248,15 @@ export default function CalendarPage() {
 
   const isFormMode = modal?.mode === "create" || modal?.mode === "edit";
   const allParticipantsSelected = orgUsers.length > 0 && orgUsers.every((u) => form.participant_ids.includes(u.id));
+  const visibleOrgUsers = useMemo(() => {
+    const q = participantSearch.trim().toLocaleLowerCase("ru");
+    if (!q) return orgUsers;
+    return orgUsers.filter((u) =>
+      `${u.last_name ?? ""} ${u.first_name ?? ""} ${u.middle_name ?? ""} ${u.email}`
+        .toLocaleLowerCase("ru")
+        .includes(q),
+    );
+  }, [orgUsers, participantSearch]);
 
   return (
     <Layout>
@@ -505,7 +515,9 @@ export default function CalendarPage() {
                   {orgUsers.length > 0 && (
                     <div className="col-12">
                       <div className="d-flex align-items-center justify-content-between mb-1">
-                        <label className="form-label small fw-semibold mb-0">Участники</label>
+                        <label className="form-label small fw-semibold mb-0">
+                          Участники ({form.participant_ids.length} выбрано)
+                        </label>
                         <button
                           type="button"
                           className="btn btn-sm btn-outline-secondary py-0 px-2"
@@ -515,8 +527,15 @@ export default function CalendarPage() {
                           {allParticipantsSelected ? "Снять всех" : "Выбрать всех"}
                         </button>
                       </div>
+                      <input
+                        type="search"
+                        className="form-control form-control-sm mb-2"
+                        placeholder="Поиск участника по ФИО или email"
+                        value={participantSearch}
+                        onChange={(e) => setParticipantSearch(e.target.value)}
+                      />
                       <div className="border rounded-3 p-2" style={{ maxHeight: 160, overflowY: "auto" }}>
-                        {orgUsers.map((u) => (
+                        {visibleOrgUsers.map((u) => (
                           <div key={u.id} className="form-check mb-1">
                             <input type="checkbox" className="form-check-input"
                               id={`u${u.id}`}
@@ -528,6 +547,9 @@ export default function CalendarPage() {
                             </label>
                           </div>
                         ))}
+                        {visibleOrgUsers.length === 0 && (
+                          <div className="text-muted small text-center py-2">Участники не найдены</div>
+                        )}
                       </div>
                     </div>
                   )}

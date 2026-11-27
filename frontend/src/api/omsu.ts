@@ -2,7 +2,13 @@ import { apiFetch } from "./http";
 
 export type OmsuPosition = { code: string; label: string; primary?: boolean };
 
-export type OmsuVacation = { id?: number; starts_on: string; ends_on: string };
+export type OmsuVacation = {
+  id?: number;
+  starts_on: string;
+  ends_on: string;
+  deputy: string | null;
+  order_number: string | null;
+};
 
 export type OmsuRepresentative = {
   id: number;
@@ -29,8 +35,8 @@ export type OmsuMunicipalitySummary = {
   positions_total: number;
   missing_positions: string[];
   primary_contact: { full_name: string; contacts: string | null; email: string | null } | null;
-  on_vacation: { full_name: string; position_code: string; ends_on: string; deputy: string | null }[];
-  upcoming_vacations: { full_name: string; position_code: string; starts_on: string; ends_on: string }[];
+  on_vacation: ({ full_name: string; position_code: string } & OmsuVacation)[];
+  upcoming_vacations: ({ full_name: string; position_code: string } & OmsuVacation)[];
 };
 
 export type OmsuMunicipality = {
@@ -52,7 +58,7 @@ export type RepresentativeInput = {
   contacts?: string | null;
   email?: string | null;
   deputy?: string | null;
-  vacations: { starts_on: string; ends_on: string }[];
+  vacations: { starts_on: string; ends_on: string; deputy?: string | null; order_number?: string | null }[];
 };
 
 export const fetchOmsuMunicipalities = () => apiFetch<OmsuMunicipalitySummary[]>("/omsu/municipalities");

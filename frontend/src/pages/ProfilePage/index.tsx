@@ -114,14 +114,6 @@ export default function ProfilePage() {
 
                   <div className="d-flex gap-2 flex-wrap">
                     <button
-                      className="btn btn-light btn-sm px-3"
-                      onClick={() => navigate("/settings")}
-                    >
-                      <i className="fa fa-pen me-2" />
-                      Редактировать профиль
-                    </button>
-
-                    <button
                       className="btn btn-outline-light btn-sm px-3"
                       onClick={() => navigate("/dashboard")}
                     >

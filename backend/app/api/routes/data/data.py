@@ -14,7 +14,6 @@ from app.api.security import get_current_user, get_current_user_for_stream
 from app.api.permissions import (
     ORG_MANAGER_ROLES,
     ORG_MEMBER_ROLES,
-    get_user_org_ids,
     require_org_write_access,
     scoped_org_ids,
 )
@@ -1414,22 +1413,45 @@ async def org_users_for_events(
     current_user=Depends(get_current_user),
     conn=Depends(get_connection),
 ):
-    """Users in same organizations as current user — for participant picker."""
-    org_ids = await get_user_org_ids(current_user["id"], conn)
+    """Active members of the selected organization for the searchable participant picker."""
+    org_ids = await scoped_org_ids(current_user, conn)
     if not org_ids:
         return []
     rows = await conn.fetch(
         """
         SELECT DISTINCT u.id, u.last_name, u.first_name, u.middle_name, u.email
-        FROM organization_users ou
-        JOIN users u ON u.id = ou.user_id
-        WHERE ou.organization_id = ANY($1)
+        FROM organization_memberships om
+        JOIN users u ON u.id = om.user_id
+        WHERE om.organization_id = ANY($1)
+          AND om.is_active = TRUE
           AND u.is_active = TRUE
         ORDER BY u.last_name, u.first_name
         """,
         org_ids,
     )
     return [dict(r) for r in rows]
+
+
+async def _validate_event_participants(conn, organization_id: int, participant_ids: list[int]) -> list[int]:
+    user_ids = list(dict.fromkeys(participant_ids))
+    if not user_ids:
+        return user_ids
+    valid_ids = await conn.fetch(
+        """
+        SELECT om.user_id
+        FROM organization_memberships om
+        JOIN users u ON u.id = om.user_id
+        WHERE om.organization_id = $1
+          AND om.is_active = TRUE
+          AND u.is_active = TRUE
+          AND om.user_id = ANY($2::bigint[])
+        """,
+        organization_id,
+        user_ids,
+    )
+    if len(valid_ids) != len(user_ids):
+        raise HTTPException(status_code=422, detail="Все участники должны быть действующими сотрудниками организации")
+    return user_ids
 
 
 @router.post("/events", status_code=201)
@@ -1441,6 +1463,9 @@ async def create_event(
     await require_org_write_access(
         current_user, payload.organization_id, conn,
         allowed_org_roles=ORG_MEMBER_ROLES,
+    )
+    participant_ids = await _validate_event_participants(
+        conn, payload.organization_id, payload.participant_ids,
     )
 
     event = await conn.fetchrow(
@@ -1454,10 +1479,10 @@ async def create_event(
     )
     eid = event["id"]
 
-    if payload.participant_ids:
+    if participant_ids:
         await conn.executemany(
             "INSERT INTO event_participants (event_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-            [(eid, uid) for uid in payload.participant_ids],
+            [(eid, uid) for uid in participant_ids],
         )
 
     row = await conn.fetchrow(
@@ -1492,11 +1517,14 @@ async def update_event(
         await conn.execute(f"UPDATE events SET {set_clause} WHERE id = $1", event_id, *fields.values())
 
     if payload.participant_ids is not None:
+        participant_ids = await _validate_event_participants(
+            conn, existing["organization_id"], payload.participant_ids,
+        )
         await conn.execute("DELETE FROM event_participants WHERE event_id = $1", event_id)
-        if payload.participant_ids:
+        if participant_ids:
             await conn.executemany(
                 "INSERT INTO event_participants (event_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                [(event_id, uid) for uid in payload.participant_ids],
+                [(event_id, uid) for uid in participant_ids],
             )
 
     row = await conn.fetchrow(

@@ -12,9 +12,9 @@ import { setActiveOrg } from "../utils/activeOrg";
 type Props = { children: ReactNode };
 
 // Разделы, которые открываются без выбранной организации
-const OPEN_WITHOUT_ORG = ["/dashboard", "/omsu", "/profile", "/settings"];
+const OPEN_WITHOUT_ORG = ["/dashboard", "/omsu", "/profile"];
 // ОМСУ работает только со своим разделом
-const OMSU_PAGES = ["/omsu", "/profile", "/settings"];
+const OMSU_PAGES = ["/omsu", "/profile"];
 
 function NavItem({
   to,
@@ -280,10 +280,6 @@ export default function Layout({ children }: Props) {
                     <Link to="/profile" className="d-flex align-items-center gap-3 px-3 py-2 text-decoration-none text-dark menu-link" onClick={() => setUserMenuOpen(false)}>
                       <i className="fa fa-id-card text-secondary" />
                       <span>Профиль</span>
-                    </Link>
-                    <Link to="/settings" className="d-flex align-items-center gap-3 px-3 py-2 text-decoration-none text-dark menu-link" onClick={() => setUserMenuOpen(false)}>
-                      <i className="fa fa-gear text-secondary" />
-                      <span>Настройки</span>
                     </Link>
                     <button className="w-100 text-start border-0 bg-white d-flex align-items-center gap-3 px-3 py-2 text-danger menu-link" onClick={() => void handleLogout()}>
                       <i className="fa fa-right-from-bracket" />

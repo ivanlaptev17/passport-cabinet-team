@@ -19,7 +19,6 @@ import { useActiveOrg } from "../utils/activeOrg";
 import DocumentsPage from "../pages/DocumentsPage/index";
 import DocumentTemplatesPage from "../pages/DocumentTemplatesPage/index";
 import ProfilePage from "../pages/ProfilePage/index";
-import SettingsPage from "../pages/SettingsPage";
 
 function AuthGuard({ element }: { element: React.ReactElement }) {
   const { user, loading } = useAuth();
@@ -67,7 +66,7 @@ function AppRoutes() {
       <Route path="/documents"    element={<AuthGuard element={<DocumentsPage />} />} />
       <Route path="/document-templates" element={<AuthGuard element={<DocumentTemplatesPage />} />} />
       <Route path="/profile"      element={<AuthGuard element={<ProfilePage />} />} />
-      <Route path="/settings"     element={<AuthGuard element={<SettingsPage />} />} />
+      <Route path="/settings"     element={<AuthGuard element={<Navigate to="/profile" replace />} />} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
   );

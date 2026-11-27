@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  fetchBuildings,
   fetchDocumentTemplates,
+  fetchEmployees,
+  fetchOrganizations,
+  fetchPositions,
   generateDocumentTemplate,
+  type Building,
   type DocumentTemplate,
+  type Employee,
+  type Organization,
+  type Position,
 } from "../../api/data";
 import Layout from "../../components/Layout";
 import DateField from "../../components/DateField";
@@ -48,8 +56,13 @@ export default function DocumentTemplatesPage() {
   const navigate = useNavigate();
 
   const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [buildings, setBuildings] = useState<Building[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [suggestionError, setSuggestionError] = useState("");
 
   const [activeTemplate, setActiveTemplate] = useState<DocumentTemplate | null>(null);
   const [values, setValues] = useState<FormValues>({});
@@ -66,6 +79,75 @@ export default function DocumentTemplatesPage() {
       })
       .finally(() => setLoading(false));
   }, [navigate]);
+
+  useEffect(() => {
+    Promise.all([fetchEmployees(), fetchPositions(), fetchOrganizations(), fetchBuildings()])
+      .then(([staff, positionList, orgs, orgBuildings]) => {
+        setEmployees(staff);
+        setPositions(positionList);
+        setOrganizations(orgs);
+        setBuildings(orgBuildings);
+      })
+      .catch((e: Error) => {
+        if (e.message === "401") navigate("/");
+        else setSuggestionError("Не удалось загрузить варианты автозаполнения");
+      });
+  }, [navigate]);
+
+  const suggestionsFor = (key: string, label: string) => {
+    const field = `${key} ${label}`.toLowerCase();
+    const unique = (values: (string | null | undefined)[]) =>
+      [...new Set(values.map((value) => value?.trim()).filter((value): value is string => !!value))];
+
+    if (field.includes("директор")) {
+      return unique(organizations.map((org) => org.director_name));
+    }
+    if (field.includes("fio") || field.includes("ф.и.о") || field.includes("сотрудник")) {
+      const names = employees.map((employee) => employee.fio || [
+        employee.last_name, employee.first_name, employee.middle_name,
+      ].filter(Boolean).join(" "));
+      return unique(names);
+    }
+    if (field.includes("position") || field.includes("должност")) {
+      return unique([...positions.map((position) => position.name), ...employees.map((employee) => employee.position)]);
+    }
+    if (field.includes("building") || field.includes("корпус") || field.includes("здани")) {
+      return unique(buildings.map((building) => building.name));
+    }
+    if (field.includes("organization") || field.includes("организац") || field.includes("школ")) {
+      return unique(organizations.map((organization) => organization.name));
+    }
+    if (field.includes("area") || field.includes("зона")) {
+      return unique(buildings.flatMap((building) => [building.name, building.address]));
+    }
+    return [];
+  };
+
+  const renderTextField = (
+    value: string,
+    onChange: (value: string) => void,
+    key: string,
+    label: string,
+    listId: string,
+  ) => {
+    const suggestions = suggestionsFor(key, label);
+    return (
+      <>
+        <input
+          type="text"
+          className="form-control"
+          value={value}
+          list={suggestions.length ? listId : undefined}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        {suggestions.length > 0 && (
+          <datalist id={listId}>
+            {suggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}
+          </datalist>
+        )}
+      </>
+    );
+  };
 
   const openTemplate = (template: DocumentTemplate) => {
     setActiveTemplate(template);
@@ -153,6 +235,7 @@ export default function DocumentTemplatesPage() {
           )}
 
           {error && <div className="alert alert-danger">{error}</div>}
+          {suggestionError && <div className="alert alert-warning py-2">{suggestionError}; поля останутся доступны для свободного ввода.</div>}
 
           {!loading && !error && (
             <div className="row g-3">
@@ -223,12 +306,13 @@ export default function DocumentTemplatesPage() {
                       return (
                         <div className="col-md-6" key={field.key}>
                           <label className="form-label small fw-semibold">{field.label}</label>
-                          <input
-                            type="text"
-                            className="form-control"
-                            value={(values[field.key] as string) ?? ""}
-                            onChange={(e) => setScalarValue(field.key, e.target.value)}
-                          />
+                          {renderTextField(
+                            (values[field.key] as string) ?? "",
+                            (value) => setScalarValue(field.key, value),
+                            field.key,
+                            field.label,
+                            `template-${activeTemplate.id}-${field.key}`,
+                          )}
                         </div>
                       );
                     }
@@ -264,14 +348,13 @@ export default function DocumentTemplatesPage() {
                                 <tr key={idx}>
                                   {(field.item_fields ?? []).map((f) => (
                                     <td key={f.key}>
-                                      <input
-                                        type="text"
-                                        className="form-control form-control-sm"
-                                        value={item[f.key] ?? ""}
-                                        onChange={(e) =>
-                                          setListItemValue(field.key, idx, f.key, e.target.value)
-                                        }
-                                      />
+                                      {renderTextField(
+                                        item[f.key] ?? "",
+                                        (value) => setListItemValue(field.key, idx, f.key, value),
+                                        f.key,
+                                        f.label,
+                                        `template-${activeTemplate.id}-${field.key}-${idx}-${f.key}`,
+                                      )}
                                     </td>
                                   ))}
                                   <td className="text-center">

@@ -173,12 +173,15 @@ function Overview({ onOpen }: { onOpen: (id: number) => void }) {
                   <i className="fa fa-umbrella-beach me-1" />
                   {shortName(v.full_name)} в отпуске до {fmtShort(v.ends_on)}
                   {v.deputy ? <> — замещает <b>{shortName(v.deputy)}</b></> : <> — замещающий не указан</>}
+                  {v.order_number && <> · приказ №{v.order_number}</>}
                 </div>
               ))}
               {r.upcoming_vacations.map((v, i) => (
                 <div key={`soon-${i}`} className="omsu-vacation">
                   <i className="fa fa-calendar me-1" />
                   {shortName(v.full_name)}: отпуск с {fmtShort(v.starts_on)} по {fmtShort(v.ends_on)}
+                  {v.deputy && <> — замещает <b>{shortName(v.deputy)}</b></>}
+                  {v.order_number && <> · приказ №{v.order_number}</>}
                 </div>
               ))}
             </div>
@@ -382,9 +385,6 @@ function PositionSection({
           </div>
         ) : (
           reps.map((rep) => {
-            const now = new Date();
-            const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-            const future = rep.vacations.filter((v) => v.ends_on >= today);
             return (
               <div key={rep.id} className="border rounded-3 p-3 mb-2">
                 <div className="d-flex justify-content-between gap-2">
@@ -404,14 +404,6 @@ function PositionSection({
                   )}
                 </div>
 
-                {rep.on_vacation && (
-                  <div className="omsu-vacation omsu-vacation-now mt-2">
-                    <i className="fa fa-umbrella-beach me-1" />
-                    В отпуске до {fmt(rep.on_vacation.ends_on)}
-                    {rep.deputy ? <> — замещает <b>{rep.deputy}</b></> : <> — замещающий не указан</>}
-                  </div>
-                )}
-
                 <div className="mt-2 d-flex flex-column gap-1" style={{ fontSize: 13 }}>
                   {rep.contacts && (
                     <div style={{ whiteSpace: "pre-wrap" }}>
@@ -425,18 +417,18 @@ function PositionSection({
                       <a href={`mailto:${rep.email}`}>{rep.email}</a>
                     </div>
                   )}
-                  {rep.deputy && !rep.on_vacation && (
-                    <div>
-                      <i className="fa fa-user-group text-muted me-2" />
-                      Замещает на время отсутствия: {rep.deputy}
+                  {rep.vacations.map((vacation) => (
+                    <div
+                      className={`omsu-vacation mt-2 ${rep.on_vacation?.id === vacation.id ? "omsu-vacation-now" : ""}`}
+                      key={vacation.id ?? `${vacation.starts_on}-${vacation.ends_on}`}
+                    >
+                      <i className={`fa ${rep.on_vacation?.id === vacation.id ? "fa-umbrella-beach" : "fa-calendar"} me-2`} />
+                      {rep.on_vacation?.id === vacation.id && <b>Сейчас в отпуске. </b>}
+                      Отпуск: {fmt(vacation.starts_on)} – {fmt(vacation.ends_on)}
+                      {vacation.deputy && <> · замещающий: {vacation.deputy}</>}
+                      {vacation.order_number && <> · приказ №{vacation.order_number}</>}
                     </div>
-                  )}
-                  {future.length > 0 && (
-                    <div className="text-muted">
-                      <i className="fa fa-calendar me-2" />
-                      Отпуска: {future.map((v) => `${fmt(v.starts_on)} – ${fmt(v.ends_on)}`).join(", ")}
-                    </div>
-                  )}
+                  ))}
                 </div>
               </div>
             );
@@ -467,14 +459,18 @@ function RepresentativeModal({
   const [title, setTitle] = useState(rep?.position_title ?? "");
   const [contacts, setContacts] = useState(rep?.contacts ?? "");
   const [email, setEmail] = useState(rep?.email ?? "");
-  const [deputy, setDeputy] = useState(rep?.deputy ?? "");
   const [vacations, setVacations] = useState(
-    (rep?.vacations ?? []).map((v) => ({ starts_on: v.starts_on, ends_on: v.ends_on })),
+    (rep?.vacations ?? []).map((v) => ({
+      starts_on: v.starts_on,
+      ends_on: v.ends_on,
+      deputy: v.deputy ?? "",
+      order_number: v.order_number ?? "",
+    })),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const setVacation = (i: number, field: "starts_on" | "ends_on", value: string) =>
+  const setVacation = (i: number, field: "starts_on" | "ends_on" | "deputy" | "order_number", value: string) =>
     setVacations((prev) => prev.map((v, idx) => (idx === i ? { ...v, [field]: value } : v)));
 
   const save = async () => {
@@ -491,6 +487,10 @@ function RepresentativeModal({
       setError("Отпуск заканчивается раньше, чем начинается");
       return;
     }
+    if (filled.some((v) => !v.deputy.trim())) {
+      setError("Укажите ФИО замещающего для каждого отпуска");
+      return;
+    }
     setSaving(true);
     setError("");
     const body = {
@@ -499,8 +499,11 @@ function RepresentativeModal({
       position_title: title,
       contacts,
       email,
-      deputy,
-      vacations: filled,
+      vacations: filled.map((v) => ({
+        ...v,
+        deputy: v.deputy.trim(),
+        order_number: v.order_number.trim(),
+      })),
     };
     try {
       if (rep) await updateRepresentative(rep.id, body);
@@ -550,30 +553,31 @@ function RepresentativeModal({
               </div>
             </div>
 
-            <label className="form-label small fw-semibold">Кто замещает на время отсутствия</label>
-            <input className="form-control mb-3" value={deputy} placeholder="ФИО замещающего" onChange={(e) => setDeputy(e.target.value)} />
-
             <div className="d-flex justify-content-between align-items-center mb-2">
               <label className="form-label small fw-semibold mb-0">Отпуска</label>
-              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setVacations((prev) => [...prev, { starts_on: "", ends_on: "" }])}>
+              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setVacations((prev) => [...prev, { starts_on: "", ends_on: "", deputy: "", order_number: "" }])}>
                 <i className="fa fa-plus me-1" />
                 Добавить отпуск
               </button>
             </div>
             {vacations.length === 0 && <div className="text-muted" style={{ fontSize: 13 }}>Отпусков не указано</div>}
             {vacations.map((v, i) => (
-              <div key={i} className="d-flex align-items-center gap-2 mb-2">
-                <span className="text-muted" style={{ fontSize: 13 }}>с</span>
-                <div style={{ flex: 1 }}>
-                  <DateField value={v.starts_on} onChange={(iso) => setVacation(i, "starts_on", iso)} />
+              <div key={i} className="border rounded-3 p-2 mb-2">
+                <div className="row g-2 align-items-center mb-2">
+                  <div className="col-5"><DateField value={v.starts_on} onChange={(iso) => setVacation(i, "starts_on", iso)} /></div>
+                  <div className="col-5"><DateField value={v.ends_on} onChange={(iso) => setVacation(i, "ends_on", iso)} /></div>
+                  <div className="col-2 text-end">
+                    <button type="button" className="btn btn-sm btn-link text-danger" title="Убрать" onClick={() => setVacations((prev) => prev.filter((_, idx) => idx !== i))}>
+                      <i className="fa fa-xmark" />
+                    </button>
+                  </div>
+                  <div className="col-7">
+                    <input className="form-control form-control-sm" value={v.deputy} placeholder="ФИО замещающего" onChange={(e) => setVacation(i, "deputy", e.target.value)} />
+                  </div>
+                  <div className="col-5">
+                    <input className="form-control form-control-sm" value={v.order_number} placeholder="№ приказа" onChange={(e) => setVacation(i, "order_number", e.target.value)} />
+                  </div>
                 </div>
-                <span className="text-muted" style={{ fontSize: 13 }}>по</span>
-                <div style={{ flex: 1 }}>
-                  <DateField value={v.ends_on} onChange={(iso) => setVacation(i, "ends_on", iso)} />
-                </div>
-                <button type="button" className="btn btn-sm btn-link text-danger" title="Убрать" onClick={() => setVacations((prev) => prev.filter((_, idx) => idx !== i))}>
-                  <i className="fa fa-xmark" />
-                </button>
               </div>
             ))}
           </div>

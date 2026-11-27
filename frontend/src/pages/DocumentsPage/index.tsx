@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   deleteDocument,
+  fetchBuildings,
   fetchDocuments,
   fetchOrganizations,
   getDocumentDownloadUrl,
   updateDocument,
   uploadDocument,
   type Document,
+  type Building,
   type Organization,
 } from "../../api/data";
 import Layout from "../../components/Layout";
@@ -31,12 +33,14 @@ function uploaderName(doc: Document) {
 
 type UploadForm = {
   organization_id: string;
+  building_id: string;
   name: string;
   description: string;
   file: File | null;
 };
 
 type EditForm = {
+  building_id: string;
   name: string;
   description: string;
 };
@@ -50,6 +54,7 @@ export default function DocumentsPage() {
 
   const [documents, setDocuments] = useState<Document[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [buildings, setBuildings] = useState<Building[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -58,6 +63,7 @@ export default function DocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadForm, setUploadForm] = useState<UploadForm>({
     organization_id: "",
+    building_id: "",
     name: "",
     description: "",
     file: null,
@@ -65,14 +71,15 @@ export default function DocumentsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [editDoc, setEditDoc] = useState<Document | null>(null);
-  const [editForm, setEditForm] = useState<EditForm>({ name: "", description: "" });
+  const [editForm, setEditForm] = useState<EditForm>({ building_id: "", name: "", description: "" });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    Promise.all([fetchDocuments(), fetchOrganizations()])
-      .then(([docs, orgs]) => {
+    Promise.all([fetchDocuments(), fetchOrganizations(), fetchBuildings()])
+      .then(([docs, orgs, orgBuildings]) => {
         setDocuments(docs);
         setOrganizations(orgs);
+        setBuildings(orgBuildings);
         if (orgs[0]) setUploadForm((f) => ({ ...f, organization_id: String(orgs[0].id) }));
       })
       .catch((e: Error) => {
@@ -89,6 +96,7 @@ export default function DocumentsPage() {
         d.name.toLowerCase().includes(q) ||
         (d.description ?? "").toLowerCase().includes(q) ||
         d.organization.toLowerCase().includes(q) ||
+        (d.building_name ?? "").toLowerCase().includes(q) ||
         d.original_filename.toLowerCase().includes(q) ||
         formatDate(d.uploaded_at).includes(q),
     );
@@ -97,6 +105,7 @@ export default function DocumentsPage() {
   const openUpload = () => {
     setUploadForm({
       organization_id: organizations[0] ? String(organizations[0].id) : "",
+      building_id: "",
       name: "",
       description: "",
       file: null,
@@ -116,6 +125,7 @@ export default function DocumentsPage() {
     try {
       const fd = new FormData();
       fd.append("organization_id", uploadForm.organization_id);
+      if (uploadForm.building_id) fd.append("building_id", uploadForm.building_id);
       fd.append("name", uploadForm.name);
       fd.append("description", uploadForm.description);
       fd.append("file", uploadForm.file);
@@ -131,7 +141,7 @@ export default function DocumentsPage() {
 
   const openEdit = (doc: Document) => {
     setEditDoc(doc);
-    setEditForm({ name: doc.name, description: doc.description ?? "" });
+    setEditForm({ building_id: doc.building_id == null ? "" : String(doc.building_id), name: doc.name, description: doc.description ?? "" });
   };
 
   const closeEdit = () => { setEditDoc(null); };
@@ -143,6 +153,7 @@ export default function DocumentsPage() {
       const updated = await updateDocument(editDoc.id, {
         name: editForm.name,
         description: editForm.description || undefined,
+        building_id: editForm.building_id ? Number(editForm.building_id) : null,
       });
       setDocuments((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
       closeEdit();
@@ -193,6 +204,9 @@ export default function DocumentsPage() {
     }
   };
 
+  const orgBuildings = (organizationId: string) =>
+    buildings.filter((building) => building.organization_id === Number(organizationId));
+
   return (
     <Layout>
       <div className="row g-3">
@@ -207,7 +221,7 @@ export default function DocumentsPage() {
                 Назад
               </button>
               <div>
-                <h5 className="mb-0 fw-semibold">Документооборот</h5>
+                <h5 className="mb-0 fw-semibold">Документы</h5>
                 <small className="text-muted">
                   Общие положения школы в открытом доступе для всех сотрудников
                 </small>
@@ -257,6 +271,7 @@ export default function DocumentsPage() {
                       <tr>
                         <th style={{ width: 50 }}>ID</th>
                         <th>Организация</th>
+                        <th>Корпус</th>
                         <th>Название</th>
                         <th>Описание</th>
                         <th>Файл</th>
@@ -269,7 +284,7 @@ export default function DocumentsPage() {
                     <tbody>
                       {filtered.length === 0 ? (
                         <tr>
-                          <td colSpan={9} className="text-center text-muted py-4">
+                          <td colSpan={10} className="text-center text-muted py-4">
                             Данные отсутствуют
                           </td>
                         </tr>
@@ -278,6 +293,7 @@ export default function DocumentsPage() {
                           <tr key={doc.id}>
                             <td className="text-muted small">{doc.id}</td>
                             <td>{doc.organization}</td>
+                            <td>{doc.building_name ?? "—"}</td>
                             <td><strong>{doc.name}</strong></td>
                             <td style={{ minWidth: 200 }}>{doc.description ?? "—"}</td>
                             <td>
@@ -358,11 +374,26 @@ export default function DocumentsPage() {
                     <select
                       className="form-select"
                       value={uploadForm.organization_id}
-                      onChange={(e) => setUploadForm((f) => ({ ...f, organization_id: e.target.value }))}
+                      onChange={(e) => setUploadForm((f) => ({ ...f, organization_id: e.target.value, building_id: "" }))}
                     >
                       <option value="">Выберите организацию</option>
                       {organizations.map((o) => (
                         <option key={o.id} value={o.id}>{o.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="col-12">
+                    <label className="form-label small fw-semibold">Корпус</label>
+                    <select
+                      className="form-select"
+                      value={uploadForm.building_id}
+                      disabled={!uploadForm.organization_id}
+                      onChange={(e) => setUploadForm((f) => ({ ...f, building_id: e.target.value }))}
+                    >
+                      <option value="">Без корпуса</option>
+                      {orgBuildings(uploadForm.organization_id).map((building) => (
+                        <option key={building.id} value={building.id}>{building.name ?? `Корпус №${building.id}`}</option>
                       ))}
                     </select>
                   </div>
@@ -444,6 +475,19 @@ export default function DocumentsPage() {
 
               <div className="modal-body">
                 <div className="row g-3">
+                  <div className="col-12">
+                    <label className="form-label small fw-semibold">Корпус</label>
+                    <select
+                      className="form-select"
+                      value={editForm.building_id}
+                      onChange={(e) => setEditForm((f) => ({ ...f, building_id: e.target.value }))}
+                    >
+                      <option value="">Без корпуса</option>
+                      {orgBuildings(String(editDoc.organization_id)).map((building) => (
+                        <option key={building.id} value={building.id}>{building.name ?? `Корпус №${building.id}`}</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="col-12">
                     <label className="form-label small fw-semibold">Название</label>
                     <input

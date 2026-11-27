@@ -26,6 +26,18 @@ UPLOAD_DIR = Path("/app/documents")
 class DocumentUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    building_id: Optional[int] = None
+
+
+async def _validate_building(conn, organization_id: int, building_id: int | None) -> None:
+    if building_id is None:
+        return
+    exists = await conn.fetchval(
+        "SELECT 1 FROM buildings WHERE id = $1 AND organization_id = $2",
+        building_id, organization_id,
+    )
+    if not exists:
+        raise HTTPException(status_code=422, detail="Выбранный корпус не принадлежит организации")
 
 
 async def _log(conn, document_id: int, user_id: int, action: str, details: str = None):
@@ -51,6 +63,8 @@ async def list_documents(
             d.id,
             d.organization_id,
             o.name AS organization,
+            d.building_id,
+            b.name AS building_name,
             d.name,
             d.description,
             d.original_filename,
@@ -62,6 +76,7 @@ async def list_documents(
             u.email      AS uploader_email
         FROM documents d
         JOIN organizations o ON o.id = d.organization_id
+        LEFT JOIN buildings b ON b.id = d.building_id
         LEFT JOIN users u ON u.id = d.uploaded_by
         WHERE ($1::bigint[] IS NULL OR d.organization_id = ANY($1))
         ORDER BY d.uploaded_at DESC
@@ -77,6 +92,7 @@ async def upload_document(
     name: str = Form(...),
     description: str = Form(""),
     file: UploadFile = File(...),
+    building_id: Optional[int] = Form(None),
     current_user=Depends(get_current_user),
     conn=Depends(get_connection),
 ):
@@ -84,6 +100,7 @@ async def upload_document(
         current_user, organization_id, conn,
         allowed_org_roles=ORG_MEMBER_ROLES,
     )
+    await _validate_building(conn, organization_id, building_id)
 
     org_dir = UPLOAD_DIR / str(organization_id)
     org_dir.mkdir(parents=True, exist_ok=True)
@@ -99,11 +116,12 @@ async def upload_document(
     row = await conn.fetchrow(
         """
         INSERT INTO documents
-            (organization_id, name, description, status, file_path, original_filename, file_size, uploaded_by)
-        VALUES ($1, $2, $3, 'PENDING', $4, $5, $6, $7)
-        RETURNING id, organization_id, name, description, original_filename, file_size, uploaded_at, updated_at
+            (organization_id, building_id, name, description, status, file_path, original_filename, file_size, uploaded_by)
+        VALUES ($1, $2, $3, $4, 'PENDING', $5, $6, $7, $8)
+        RETURNING id, organization_id, building_id, name, description, original_filename, file_size, uploaded_at, updated_at
         """,
         organization_id,
+        building_id,
         name,
         description or None,
         str(file_path),
@@ -115,6 +133,7 @@ async def upload_document(
     await _log(conn, row["id"], current_user["id"], "UPLOAD", file.filename)
 
     org_row = await conn.fetchrow("SELECT name FROM organizations WHERE id = $1", organization_id)
+    building = await conn.fetchrow("SELECT name FROM buildings WHERE id = $1", building_id) if building_id else None
     uploader = await conn.fetchrow(
         "SELECT last_name, first_name, email FROM users WHERE id = $1", current_user["id"]
     )
@@ -122,6 +141,7 @@ async def upload_document(
     return {
         **dict(row),
         "organization": org_row["name"] if org_row else "",
+        "building_name": building["name"] if building else None,
         "uploader_last_name": uploader["last_name"] if uploader else None,
         "uploader_first_name": uploader["first_name"] if uploader else None,
         "uploader_email": uploader["email"] if uploader else None,
@@ -144,7 +164,13 @@ async def update_document(
         allowed_org_roles=ORG_MEMBER_ROLES,
     )
 
-    fields = {k: v for k, v in payload.model_dump().items() if v is not None}
+    fields = {
+        key: getattr(payload, key)
+        for key in ("name", "description", "building_id")
+        if key in payload.model_fields_set
+    }
+    if "building_id" in fields:
+        await _validate_building(conn, existing["organization_id"], fields["building_id"])
     if fields:
         fields["updated_at"] = "NOW()"
         set_parts = []
@@ -166,11 +192,13 @@ async def update_document(
     rows = await conn.fetch(
         """
         SELECT d.id, d.organization_id, o.name AS organization,
+               d.building_id, b.name AS building_name,
                d.name, d.description,
                d.original_filename, d.file_size, d.uploaded_at, d.updated_at,
                u.last_name AS uploader_last_name, u.first_name AS uploader_first_name, u.email AS uploader_email
         FROM documents d
         JOIN organizations o ON o.id = d.organization_id
+        LEFT JOIN buildings b ON b.id = d.building_id
         LEFT JOIN users u ON u.id = d.uploaded_by
         WHERE d.id = $1
         """,
