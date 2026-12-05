@@ -275,7 +275,14 @@ export default function StaffCalendarPage() {
         <VacationModal
           employee={vacationTarget.employee}
           vacation={vacationTarget.vacation}
-          deputyOptions={[...new Set(rows.map(fullName).filter((name) => name !== "—"))]}
+          deputyOptions={[
+            ...new Set(
+              rows
+                .filter((row) => row.id !== vacationTarget.employee.id)
+                .map(fullName)
+                .filter((name) => name !== "—"),
+            ),
+          ]}
           onClose={() => setVacationTarget(null)}
           onSaved={(saved) => onVacationSaved(vacationTarget.employee.id, saved)}
         />
@@ -363,9 +370,16 @@ function VacationModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const isDeputySelf = deputyFio.trim().replace(/\s+/g, " ").toLocaleLowerCase("ru")
+    === fullName(employee).trim().replace(/\s+/g, " ").toLocaleLowerCase("ru");
+
   const save = async () => {
     if (!startsOn || !endsOn || endsOn < startsOn || !deputyFio.trim()) {
       setError("Укажите даты отпуска (окончание не раньше начала) и ФИО замещающего");
+      return;
+    }
+    if (isDeputySelf) {
+      setError("Замещающим не может быть сам сотрудник");
       return;
     }
     setSaving(true);
