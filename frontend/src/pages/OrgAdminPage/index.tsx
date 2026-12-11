@@ -5,6 +5,7 @@ import { invalidateTaskContext, useTaskContext } from "../../hooks/useTaskContex
 import { errorText } from "../../api/tasks";
 import { fetchBuildings, type Building } from "../../api/data";
 import {
+  inviteUser,
   fetchOrgMembers,
   updateOrgMember,
   type AssignableRole,
@@ -25,6 +26,10 @@ export default function OrgAdminPage() {
   const [loadedFor, setLoadedFor] = useState<number | null>(null);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
 
   // пока организацию не выбрали вручную — первая из доступных
@@ -49,7 +54,7 @@ export default function OrgAdminPage() {
     return () => {
       alive = false;
     };
-  }, [activeOrgId]);
+  }, [activeOrgId, revision]);
 
   const orgBuildings = buildings.filter((b) => b.organization_id === activeOrgId);
   const assignable = new Set(roles.map((r) => r.code));
@@ -80,7 +85,7 @@ export default function OrgAdminPage() {
     }
   };
 
-  if (ctx && managed.length === 0) {
+  if (ctx && !ctx.is_global_admin && managed.length === 0) {
     return (
       <Layout>
         <div className="mx-auto text-center py-5" style={{ maxWidth: 760 }}>
@@ -111,6 +116,35 @@ export default function OrgAdminPage() {
             </select>
           )}
         </div>
+
+        {(ctx?.is_global_admin || managed.find(o => o.id === activeOrgId)?.org_role_code === "ORG_ADMIN") && (
+          <form className="mb-3" onSubmit={async e => {
+            e.preventDefault();
+            const button = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+            const demo = button?.value === "demo";
+            if (sending || (!demo && activeOrgId === null)) return;
+            setSending(true);
+            setNotice("");
+            setError("");
+            try {
+              await inviteUser(email.trim(), demo ? null : activeOrgId);
+              setEmail("");
+              setNotice("Приглашение отправлено");
+              setRevision(n => n + 1);
+              invalidateTaskContext();
+            } catch (err) {
+              setError(errorText(err, "Не удалось отправить приглашение"));
+            } finally {
+              setSending(false);
+            }
+          }}>
+            <label htmlFor="invite-email">Email пользователя</label>
+            <input id="invite-email" className="form-control mb-2" required type="email" value={email} onChange={e => setEmail(e.target.value)} />
+            {activeOrgId !== null && <button className="btn btn-primary me-2" disabled={sending}>Добавить сотрудника</button>}
+            {ctx?.is_global_admin && <button className="btn btn-outline-primary" value="demo" disabled={sending}>Создать тестовую ОО и пригласить администратора</button>}
+          </form>
+        )}
+        {notice && <div role="status" className="alert alert-success">{notice}</div>}
 
         <input
           className="form-control form-control-sm mb-3"

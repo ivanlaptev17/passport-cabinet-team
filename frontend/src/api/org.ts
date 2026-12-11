@@ -73,3 +73,9 @@ export const searchOrganizations = (municipalityId: number | null, q: string) =>
   if (municipalityId) params.set("municipality_id", String(municipalityId));
   return apiFetch<DirectoryOrg[]>(`/org/directory?${params}`);
 };
+
+export const inviteUser = (email: string, organizationId: number | null) =>
+  apiFetch<{ organization_id: number }>(organizationId === null ? "/org/demo-admin" : `/org/${organizationId}/members`, {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });

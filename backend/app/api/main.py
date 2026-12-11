@@ -34,3 +34,6 @@ api_router.include_router(push.router)
 api_router.include_router(org_admin.router)
 api_router.include_router(org_directory.router)
 api_router.include_router(omsu.router)
+
+from app.api.routes.org import invitations
+api_router.include_router(invitations.router)

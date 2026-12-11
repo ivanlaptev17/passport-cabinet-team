@@ -16,7 +16,7 @@ from app.api.permissions import (
     ORG_ROLE_LABELS,
     ORG_STAFF,
 )
-from app.api.routes.tasks.access import org_permissions
+from app.api.routes.tasks.access import org_permissions, org_role
 from app.api.security import get_current_user, has_global_full_access
 
 router = APIRouter(prefix="/org", tags=["org-admin"])
@@ -26,6 +26,14 @@ router = APIRouter(prefix="/org", tags=["org-admin"])
 ASSIGNABLE_BY_ORG = {ORG_STAFF, ORG_RESPONSIBLE}
 ASSIGNABLE_BY_GLOBAL = {ORG_STAFF, ORG_RESPONSIBLE, ORG_DIRECTOR, ORG_ADMIN}
 
+
+
+async def assignable_roles(conn, user, organization_id):
+    if has_global_full_access(user):
+        return ASSIGNABLE_BY_GLOBAL
+    if await org_role(conn, user, organization_id) == ORG_ADMIN:
+        return ASSIGNABLE_BY_ORG | {ORG_DIRECTOR}
+    return ASSIGNABLE_BY_ORG
 
 
 class MemberUpdate(BaseModel):
@@ -85,13 +93,14 @@ async def list_members(
         """,
         organization_id,
     )
+    allowed = await assignable_roles(conn, current_user, organization_id)
     return {
         "members": [_with_label(r) for r in rows],
         # какие роли текущий пользователь вправе выдавать — чтобы фронт не показывал лишнего
         "assignable_roles": [
             {"code": code, "label": ORG_ROLE_LABELS[code]}
             for code in (ORG_STAFF, ORG_RESPONSIBLE, ORG_DIRECTOR, ORG_ADMIN)
-            if code in (ASSIGNABLE_BY_GLOBAL if has_global_full_access(current_user) else ASSIGNABLE_BY_ORG)
+            if code in allowed
         ],
     }
 
@@ -117,7 +126,7 @@ async def update_member(
     updates: dict[str, object] = {}
 
     if payload.org_role_code is not None and payload.org_role_code != member["org_role_code"]:
-        allowed = ASSIGNABLE_BY_GLOBAL if is_global_admin else ASSIGNABLE_BY_ORG
+        allowed = await assignable_roles(conn, current_user, organization_id)
         if payload.org_role_code not in ASSIGNABLE_BY_GLOBAL:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Неизвестная роль")
         if not is_global_admin:
@@ -128,10 +137,10 @@ async def update_member(
                     detail="Свою роль изменить нельзя",
                 )
             # Директора и Администратора ОО меняет только глобальный администратор
-            if member["org_role_code"] not in ASSIGNABLE_BY_ORG or payload.org_role_code not in allowed:
+            if member["org_role_code"] not in allowed or payload.org_role_code not in allowed:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Назначать и снимать Директора и Администратора ОО может только администратор системы",
+                    detail="Недостаточно прав для изменения роли",
                 )
         updates["org_role_code"] = payload.org_role_code
 
