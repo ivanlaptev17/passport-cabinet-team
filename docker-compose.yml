@@ -7,8 +7,6 @@ services:
       POSTGRES_USER: app_user
       POSTGRES_PASSWORD: app_pass
       POSTGRES_DB: app_db
-    ports:
-      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
 
@@ -18,8 +16,6 @@ services:
     restart: always
     # Кэш и pub/sub — источник правды в постгресе, персистентность не нужна
     command: redis-server --save "" --appendonly no
-    ports:
-      - "6380:6379"
 
   backend:
     build: ./backend
@@ -62,13 +58,13 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     container_name: project_frontend
     ports:
-      - "8080:80"
+      - "8082:80"
     depends_on:
       - backend
-    profiles:
-      - prod
 
 volumes:
   pgdata:
