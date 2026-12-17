@@ -1,7 +1,7 @@
 import { ApiError } from "./tasks";
 import { orgHeaders } from "../utils/activeOrg";
 
-const API_URL = (import.meta.env.VITE_API_URL as string) ?? "http://localhost:8000";
+const API_URL = (import.meta.env.VITE_API_URL as string) ?? "/api";
 
 /** Запрос к API: cookie-сессия, выбранная организация, текст ошибки бэкенда в ApiError. */
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {

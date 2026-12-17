@@ -19,7 +19,7 @@ import {
   type TaskStatus,
 } from "../api/tasks";
 
-const API_URL = (import.meta.env.VITE_API_URL as string) ?? "http://localhost:8000";
+const API_URL = (import.meta.env.VITE_API_URL as string) ?? "/api";
 
 function fmtTime(s: string) {
   return new Date(s).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });

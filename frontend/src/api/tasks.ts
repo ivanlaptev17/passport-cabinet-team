@@ -1,6 +1,6 @@
 import { orgHeaders } from "../utils/activeOrg";
 
-const API_URL = (import.meta.env.VITE_API_URL as string) ?? "http://localhost:8000";
+const API_URL = (import.meta.env.VITE_API_URL as string) ?? "/api";
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {

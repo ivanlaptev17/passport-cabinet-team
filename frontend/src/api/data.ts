@@ -1,6 +1,6 @@
 import { orgHeaders } from "../utils/activeOrg";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const API_URL = import.meta.env.VITE_API_URL ?? "/api";
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
@@ -427,7 +427,7 @@ export const fetchDocuments = () =>
   apiFetch<Document[]>("/data/documents");
 
 export const uploadDocument = (formData: FormData) => {
-  const API_URL = (import.meta.env.VITE_API_URL as string) ?? "http://localhost:8000";
+  const API_URL = (import.meta.env.VITE_API_URL as string) ?? "/api";
   return fetch(`${API_URL}/data/documents`, {
     method: "POST",
     credentials: "include",
@@ -469,14 +469,14 @@ export const markAllNotificationsRead = () =>
   apiFetch<{ ok: boolean }>("/data/notifications/read-all", { method: "POST" });
 
 export const getDocumentDownloadUrl = (id: number) => {
-  const API_URL = (import.meta.env.VITE_API_URL as string) ?? "http://localhost:8000";
+  const API_URL = (import.meta.env.VITE_API_URL as string) ?? "/api";
   return `${API_URL}/data/documents/${id}/download`;
 };
 
 // ── XLSX export ───────────────────────────────────────────────────────────────
 
 export const downloadXlsx = async (path: string, filename: string): Promise<void> => {
-  const API_URL = (import.meta.env.VITE_API_URL as string) ?? "http://localhost:8000";
+  const API_URL = (import.meta.env.VITE_API_URL as string) ?? "/api";
   const res = await fetch(`${API_URL}${path}`, { credentials: "include", headers: orgHeaders() });
   if (!res.ok) throw new Error(`${res.status}`);
   const blob = await res.blob();
@@ -525,7 +525,7 @@ export const generateDocumentTemplate = async (
   values: Record<string, unknown>,
   logo?: File | null,
 ): Promise<Blob> => {
-  const API_URL = (import.meta.env.VITE_API_URL as string) ?? "http://localhost:8000";
+  const API_URL = (import.meta.env.VITE_API_URL as string) ?? "/api";
   const fd = new FormData();
   fd.append("values", JSON.stringify(values));
   if (logo) fd.append("logo", logo);
