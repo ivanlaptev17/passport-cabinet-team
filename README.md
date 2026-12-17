@@ -55,7 +55,7 @@ docker compose up --build -d
 
 Frontend и API работают через один origin: браузер обращается к `/api`, а Nginx в контейнере фронтенда проксирует этот путь на backend внутри Docker-сети. Внутренний адрес backend в браузерный код не встраивается.
 Порт `8000` (backend) и `8082` (frontend) опубликованы на сервере. При HTTPS reverse proxy направляйте домен на frontend `8082`; Nginx фронтенда проксирует `/api`, `/docs` и `/openapi.json` на backend. PostgreSQL и Redis доступны только контейнерам внутри Docker-сети.
-Перед запуском заполните в `.env` SMTP-параметры и публичный HTTPS адрес сервиса. Для Gmail используется `smtp.gmail.com:587` с STARTTLS; `SMTP_FROM` и `SMTP_USER` — адрес почты, `SMTP_PASSWORD` — пароль приложения. Пароли храните только в `.env`, не добавляйте его в Git.
+Перед запуском заполните в `.env` SMTP-параметры и публичный HTTPS адрес сервиса (`https://alpha-hozmod.idte.ru/`). Для Gmail используется `smtp.gmail.com:587` с STARTTLS; `SMTP_FROM` и `SMTP_USER` — адрес почты, `SMTP_PASSWORD` — пароль приложения. Пароли храните только в `.env`, не добавляйте его в Git.
 
 Документация API доступна на `http://<адрес-сервера>:8000/docs` или через HTTPS домен `/docs`.
 
