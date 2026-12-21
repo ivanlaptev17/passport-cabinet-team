@@ -127,9 +127,9 @@ export default function OrgAdminPage() {
             setNotice("");
             setError("");
             try {
-              await inviteUser(email.trim(), demo ? null : activeOrgId);
+              const result = await inviteUser(email.trim(), demo ? null : activeOrgId);
               setEmail("");
-              setNotice("Приглашение отправлено");
+              setNotice(demo ? `Тестовая ОО №${result.organization_id} создана. Доступ для четырёх ролей отправлен на ${email.trim()}.` : "Приглашение отправлено");
               setRevision(n => n + 1);
               invalidateTaskContext();
             } catch (err) {
@@ -141,7 +141,7 @@ export default function OrgAdminPage() {
             <label htmlFor="invite-email">Email пользователя</label>
             <input id="invite-email" className="form-control mb-2" required type="email" value={email} onChange={e => setEmail(e.target.value)} />
             {activeOrgId !== null && <button className="btn btn-primary me-2" disabled={sending}>Добавить сотрудника</button>}
-            {ctx?.is_global_admin && <button className="btn btn-outline-primary" value="demo" disabled={sending}>Создать тестовую ОО и пригласить администратора</button>}
+            {ctx?.is_global_admin && <button className="btn btn-outline-primary" value="demo" disabled={sending}>Создать тестовую ОО и отправить 4 логина</button>}
           </form>
         )}
         {notice && <div role="status" className="alert alert-success">{notice}</div>}
