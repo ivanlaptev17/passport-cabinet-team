@@ -30,7 +30,7 @@ DEMO_ROLES = {
 
 def send_invitation(email, body):
     link = os.environ["SERVICE_URL"]
-    if not link.startswith("https://"):
+    if not link.startswith("https://") and link not in {"http://localhost:5173", "http://127.0.0.1:5173"}:
         raise ValueError("SERVICE_URL")
     message = EmailMessage()
     message["From"] = os.environ["SMTP_FROM"]
