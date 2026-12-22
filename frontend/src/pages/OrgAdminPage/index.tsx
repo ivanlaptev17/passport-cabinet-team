@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useActiveOrg } from "../../utils/activeOrg";
 import Layout from "../../components/Layout";
 import { invalidateTaskContext, useTaskContext } from "../../hooks/useTaskContext";
 import { errorText } from "../../api/tasks";
@@ -32,8 +33,9 @@ export default function OrgAdminPage() {
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
 
-  // пока организацию не выбрали вручную — первая из доступных
-  const activeOrgId = orgId ?? managed[0]?.id ?? null;
+  const active = useActiveOrg();
+  const selected = managed.find(o => o.id === active?.id);
+  const activeOrgId = orgId ?? selected?.id ?? (ctx?.is_global_admin ? null : managed[0]?.id ?? null);
   const loading = activeOrgId !== null && loadedFor !== activeOrgId;
 
   useEffect(() => {
@@ -103,11 +105,12 @@ export default function OrgAdminPage() {
       <div className="mx-auto" style={{ maxWidth: 900 }}>
         <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
           <div>
-            <h5 className="mb-0 fw-semibold">Сотрудники организации</h5>
-            <small className="text-muted">Роли и здания — от них зависят права в задачах и список участников</small>
+            <h5 className="mb-0 fw-semibold">{activeOrgId === null ? "Тестовый доступ" : "Сотрудники организации"}</h5>
+            <small className="text-muted">{activeOrgId === null ? "Укажите почту получателя. В одном письме придут логины четырёх ролей и общий пароль." : "Роли и здания — от них зависят права в задачах и список участников"}</small>
           </div>
-          {managed.length > 1 && (
+          {(managed.length > 1 || (ctx?.is_global_admin && managed.length > 0)) && (
             <select className="form-select form-select-sm" style={{ maxWidth: 260 }} value={activeOrgId ?? ""} onChange={(e) => setOrgId(Number(e.target.value))}>
+              {activeOrgId === null && <option value="" disabled>Выбрать ОО для управления сотрудниками</option>}
               {managed.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
@@ -146,12 +149,12 @@ export default function OrgAdminPage() {
         )}
         {notice && <div role="status" className="alert alert-success">{notice}</div>}
 
-        <input
+        {activeOrgId !== null && <input
           className="form-control form-control-sm mb-3"
           placeholder="Поиск по имени, почте или должности"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-        />
+        />}
 
         {error && <div className="alert alert-danger py-2">{error}</div>}
 

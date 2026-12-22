@@ -116,7 +116,8 @@ export default function Layout({ children }: Props) {
     return <Navigate to="/omsu" replace />;
   }
 
-  const blocked = needsOrg && !OPEN_WITHOUT_ORG.includes(pathname);
+  const demoAccess = pathname === "/org-admin" && context?.is_global_admin;
+  const blocked = needsOrg && !demoAccess && !OPEN_WITHOUT_ORG.includes(pathname);
 
   // Управление — Администратору и Директору выбранной организации
   const canManageOrg = isGlobal ? !!context?.is_global_admin : !!scope.activePerms?.can_manage;
@@ -171,7 +172,7 @@ export default function Layout({ children }: Props) {
                     />
                   )}
                   {canManageOrg && (
-                    <NavItem to="/org-admin" icon="fa-users-gear" label="Управление" active={pathname === "/org-admin"} disabled={needsOrg} />
+                    <NavItem to="/org-admin" icon="fa-users-gear" label="Управление" active={pathname === "/org-admin"} />
                   )}
 
                   <li className="nav-item position-relative" ref={dataMenuRef}>
