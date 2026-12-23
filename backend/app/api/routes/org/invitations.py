@@ -1,4 +1,5 @@
 import asyncio
+import html
 import os
 import secrets
 import smtplib
@@ -28,15 +29,20 @@ DEMO_ROLES = {
 }
 
 
-def send_invitation(email, body):
+def send_invitation(email, body, html_body=None):
     link = os.environ["SERVICE_URL"]
     if not link.startswith("https://") and link not in {"http://localhost:5173", "http://127.0.0.1:5173"}:
         raise ValueError("SERVICE_URL")
     message = EmailMessage()
     message["From"] = os.environ["SMTP_FROM"]
     message["To"] = email
-    message["Subject"] = "Доступ в кабинет директора"
-    message.set_content(f"Здравствуйте!\n\nВход в кабинет директора: {link}\n\n{body}")
+    message["Subject"] = "Тестовый доступ в Кабинет Директора"
+    message.set_content(f"Здравствуйте!\n\n{body}\n\nСсылка для входа: {link}")
+    if html_body is not None:
+        message.add_alternative(
+            html_body.replace("{{SERVICE_URL}}", html.escape(link, quote=True)),
+            subtype="html",
+        )
     with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.getenv("SMTP_PORT", "587")), timeout=10) as smtp:
         smtp.starttls(context=ssl.create_default_context())
         if os.getenv("SMTP_USER"):
@@ -44,9 +50,9 @@ def send_invitation(email, body):
         smtp.send_message(message)
 
 
-async def deliver(email, body):
+async def deliver(email, body, html_body=None):
     try:
-        await asyncio.to_thread(send_invitation, email, body)
+        await asyncio.to_thread(send_invitation, email, body, html_body)
     except (KeyError, ValueError, OSError, smtplib.SMTPException) as exc:
         raise HTTPException(503, "Не удалось отправить приглашение. Проверьте настройки почты.") from exc
 
@@ -56,7 +62,7 @@ async def create_demo(conn, email):
         org_id = await conn.fetchval("INSERT INTO organizations (name) VALUES ('Тестовая ОО') RETURNING id")
         name = f"Тестовая ОО №{org_id}"
         password = secrets.token_urlsafe(18)
-        sections = [f"{name}\nОбщий пароль для четырёх кабинетов: {password}"]
+        accounts = []
         users = {}
         for role, description in DEMO_ROLES.items():
             login = f"{role.lower()}_{org_id}@test.com"
@@ -70,11 +76,11 @@ async def create_demo(conn, email):
             if user_id is None:
                 raise HTTPException(409, "Тестовый логин занят. Повторите создание организации.")
             users[role] = user_id
+            accounts.append((ORG_ROLE_LABELS[role], description, login))
             await conn.execute("""
                 INSERT INTO organization_memberships (user_id, organization_id, org_role_code)
                 VALUES ($1, $2, $3)
             """, user_id, org_id, role)
-            sections.append(f"{ORG_ROLE_LABELS[role]}\n{description}\nЛогин: {login}")
         await conn.execute("UPDATE organizations SET name=$2, director_user_id=$3 WHERE id=$1",
                            org_id, name, users["DIRECTOR"])
         await conn.execute("INSERT INTO buildings (organization_id, name) VALUES ($1, 'Учебный корпус')", org_id)
@@ -82,8 +88,52 @@ async def create_demo(conn, email):
             INSERT INTO events (organization_id, title, starts_at, created_by)
             VALUES ($1, 'Знакомство с кабинетом', CURRENT_DATE + interval '1 day 10 hours', $2)
         """, org_id, users["ORG_ADMIN"])
-        sections.append("Чтобы сменить роль, выйдите из кабинета и войдите с другим логином.")
-        await deliver(email, "\n\n".join(sections))
+        account_text = "\n\n".join(
+            f"{label}\n{description}\nЛогин: {login}"
+            for label, description, login in accounts
+        )
+        text_body = f"""Благодарим за проявленный интерес к сервису «Паспорт Школы. Хозяйственный модуль».
+
+Для тестирования сервиса создана организация «{name}».
+
+Данные для входа в тестовые кабинеты:
+
+{account_text}
+
+Общий пароль для всех четырёх кабинетов:
+{password}
+
+Чтобы сменить роль, выйдите из кабинета и войдите с другим логином.
+
+В ожидании обратной связи от Вас просим направить её на эту почту с темой «Обратная связь по тестированию Кабинета Директора».
+
+С уважением,
+команда АНО «Институт Цифровой Трансформации Образования»"""
+        html_accounts = "".join(
+            f"<tr><td style=\"padding:10px 12px;border-bottom:1px solid #e5e7eb\"><strong>{html.escape(label)}</strong><br>"
+            f"<span style=\"color:#4b5563\">{html.escape(description)}</span><br>"
+            f"Логин: <code style=\"font-size:15px\">{html.escape(login)}</code></td></tr>"
+            for label, description, login in accounts
+        )
+        html_body = f"""<!doctype html>
+<html lang="ru"><body style="margin:0;background:#f3f4f6;color:#1f2937;font-family:Arial,sans-serif;line-height:1.5">
+<div style="max-width:640px;margin:24px auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden">
+  <div style="padding:24px 28px;background:#37474f;color:#fff"><h1 style="margin:0;font-size:22px">Тестовый доступ в Кабинет Директора</h1></div>
+  <div style="padding:28px">
+    <p>Здравствуйте!</p>
+    <p>Благодарим за проявленный интерес к сервису <strong>«Паспорт Школы. Хозяйственный модуль»</strong>.</p>
+    <p>Для тестирования сервиса создана организация <strong>«{html.escape(name)}»</strong>.</p>
+    <p><strong>Данные для входа в тестовые кабинеты</strong></p>
+    <table style="width:100%;border:1px solid #e5e7eb;border-radius:8px;border-spacing:0">{html_accounts}</table>
+    <p><strong>Общий пароль для всех четырёх кабинетов</strong></p>
+    <p style="padding:12px 16px;background:#f3f4f6;border-radius:8px;font-size:18px"><code>{html.escape(password)}</code></p>
+    <p><strong>Ссылка для входа</strong><br><a href="{{{{SERVICE_URL}}}}">{{{{SERVICE_URL}}}}</a></p>
+    <p>Чтобы сменить роль, выйдите из кабинета и войдите с другим логином.</p>
+    <p>В ожидании обратной связи от Вас просим направить её на эту почту с темой <strong>«Обратная связь по тестированию Кабинета Директора»</strong>.</p>
+    <p>С уважением,<br><strong>команда АНО «Институт Цифровой Трансформации Образования»</strong></p>
+  </div>
+</div></body></html>"""
+        await deliver(email, text_body, html_body)
     return {"organization_id": org_id}
 
 
