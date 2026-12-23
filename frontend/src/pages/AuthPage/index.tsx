@@ -46,7 +46,7 @@ const AuthPage = () => {
             {mode === "login" ? "Вход в систему" : "Регистрация"}
           </h6>
 
-          <form onSubmit={(e) => void handleSubmit(e)}>
+          <form onInput={() => setError("")} onSubmit={(e) => void handleSubmit(e)}>
             <div className="mb-3">
               <label className="form-label small">Email</label>
               <input
@@ -72,7 +72,10 @@ const AuthPage = () => {
             </div>
 
             {error && (
-              <div className="alert alert-danger py-2 small">{error}</div>
+              <div role="alert" className="alert alert-danger d-flex gap-2 align-items-baseline py-2 px-3 small">
+                <i className="fa fa-exclamation-circle" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
             )}
 
             <button

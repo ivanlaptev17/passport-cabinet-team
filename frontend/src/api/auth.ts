@@ -23,11 +23,18 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
       "Content-Type": "application/json",
       ...(options.headers ?? {}),
     },
+  }).catch(() => {
+    throw new Error("Не удалось подключиться к сервису. Проверьте соединение и попробуйте снова.");
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `${response.status}`);
+    switch (response.status) {
+      case 401: throw new Error("Неверный email или пароль. Проверьте данные и попробуйте снова.");
+      case 403: throw new Error("Аккаунт отключён. Обратитесь к администратору.");
+      case 409: throw new Error("Этот email уже зарегистрирован. Войдите в свой аккаунт.");
+      case 422: throw new Error("Проверьте email и длину пароля. Пароль должен содержать от 8 до 128 символов.");
+      default: throw new Error("Сервис временно недоступен. Попробуйте позже.");
+    }
   }
 
   return response.json();
